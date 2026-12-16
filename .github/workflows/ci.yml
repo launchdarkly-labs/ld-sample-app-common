@@ -1,0 +1,49 @@
+# Checks that the shared files still work.
+#
+# It runs on every push to main, on every pull request, and once a week.
+# The weekly run finds problems that come from outside this repo, such as
+# a new version of a tool.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "0 9 * * 1" # Mondays at 09:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.x"
+
+      - name: Install the packages
+        run: pip install --requirement traffic/requirements.txt
+
+      # A dry run does not connect to LaunchDarkly, so every shopper gets
+      # the fallback value of the flag. That is enough to show that the
+      # generator starts, sends visits, and stops.
+      - name: Smoke test
+        run: |
+          python traffic/generate.py --dry-run --visits 200 --rate 200 | tee output.txt
+          grep --quiet 'Sent 200 visits' output.txt
+          grep --quiet 'Service closed successfully' output.txt
+
+      - name: Check the sync script
+        run: |
+          mkdir ../ld-sample-app-example
+          python sync.py
+          python sync.py --check
+
+      - name: Build the container image
+        run: docker build --tag togglewear-traffic traffic
